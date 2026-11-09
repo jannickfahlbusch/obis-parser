@@ -13,6 +13,8 @@ from dataclasses import dataclass, field
 from string import hexdigits
 from typing import Literal
 
+from .dlms import DLMSUnit
+
 _HEXDIGITS = set(hexdigits)
 _OBIS_STRING_RE = re.compile(r"^(\d+)\s*-\s*(\d+)\s*:\s*(\d+)\s*\.\s*(\d+)\s*\.\s*(\d+)(?:\s*\*\s*(\d+))?$")
 _OBIS_SHORT_STRING_RE = re.compile(r"^(\d+)\s*\.\s*(\d+)\s*\.\s*(\d+)(?:\s*\*\s*(\d+))?$")
@@ -230,6 +232,39 @@ class OBIS:
         """Decode into a fully-resolved OBISMeasurement object."""
         return _build_measurement(self, self.info)
 
+    @property
+    def dlms_unit(self) -> DLMSUnit | None:
+        """Expected DLMS/COSEM physical unit code (IEC 62056-6-2) for this measurement."""
+        info = self.info
+        return info.dlms_unit if info is not None else None
+
+    def scale_value(
+        self,
+        value: str | float,
+        scaler: int | str | None = 0,
+        dlms_unit: float | str | DLMSUnit | None = None,
+    ) -> float:
+        """Scale a raw meter reading by ``10**scaler`` and convert Wh/VAh/varh to kWh/kVAh/kvarh.
+
+        The physical unit is resolved in two steps:
+
+        1. ``dlms_unit`` as reported by the gateway (DLMS code, numeric string or SI symbol,
+           see :meth:`DLMSUnit.from_raw`).
+        2. If that is missing or not a recognised ``DLMSUnit`` (e.g. ``None``, ``0``, ``""``,
+           ``56``), the catalog unit of this OBIS code (:attr:`dlms_unit`) is used instead.
+
+        Consequently, raw values of cataloged energy registers passed without a unit are
+        assumed to be in Wh/VAh/varh and divided by 1000. Uncataloged codes without a
+        recognised unit are only scaled by ``10**scaler``.
+        """
+        numeric_value = float(value)
+        numeric_scaler = int(scaler) if scaler not in (None, "") else 0
+        resolved_unit = DLMSUnit.from_raw(dlms_unit) or self.dlms_unit
+        exp = numeric_scaler - (3 if resolved_unit is not None and resolved_unit.is_kilo_energy else 0)
+        if exp >= 0:
+            return float(numeric_value * (10**exp))
+        return float(numeric_value / (10**-exp))
+
 
 #: Backwards-compatibility alias for OBIS.
 ParsedOBIS = OBIS
@@ -246,6 +281,7 @@ class OBISMeasurementInfo:
     unit: str | None
     icon: str
     suggested_display_precision: int | None = None
+    dlms_unit: DLMSUnit | None = None
 
     @property
     def translation_key(self) -> str:
@@ -288,6 +324,11 @@ class OBISMeasurement:
         """Alias for slug (Home Assistant translation compatibility)."""
         return self.slug
 
+    @property
+    def dlms_unit(self) -> DLMSUnit | None:
+        """DLMS/COSEM physical unit code (IEC 62056-6-2) for this measurement."""
+        return self.info.dlms_unit if self.info is not None else None
+
 
 OBIS_CATALOG: dict[MeasurementKey, OBISMeasurementInfo] = {
     # Active energy (time-integral, D=8)
@@ -299,6 +340,7 @@ OBIS_CATALOG: dict[MeasurementKey, OBISMeasurementInfo] = {
         "kWh",
         "mdi:home-import-outline",
         5,
+        DLMSUnit.WATT_HOUR,
     ),
     (2, 8): OBISMeasurementInfo(
         "Active energy export",
@@ -308,6 +350,7 @@ OBIS_CATALOG: dict[MeasurementKey, OBISMeasurementInfo] = {
         "kWh",
         "mdi:home-export-outline",
         5,
+        DLMSUnit.WATT_HOUR,
     ),
     # Reactive energy
     (3, 8): OBISMeasurementInfo(
@@ -318,6 +361,7 @@ OBIS_CATALOG: dict[MeasurementKey, OBISMeasurementInfo] = {
         "kvarh",
         "mdi:home-import-outline",
         5,
+        DLMSUnit.VAR_HOUR,
     ),
     (4, 8): OBISMeasurementInfo(
         "Reactive energy export",
@@ -327,6 +371,7 @@ OBIS_CATALOG: dict[MeasurementKey, OBISMeasurementInfo] = {
         "kvarh",
         "mdi:home-export-outline",
         5,
+        DLMSUnit.VAR_HOUR,
     ),
     # Apparent energy (no standard HA device class / unit constant exists)
     (9, 8): OBISMeasurementInfo(
@@ -337,6 +382,7 @@ OBIS_CATALOG: dict[MeasurementKey, OBISMeasurementInfo] = {
         "kVAh",
         "mdi:flash",
         5,
+        DLMSUnit.VOLT_AMPERE_HOUR,
     ),
     # Active power (instantaneous, D=7)
     (1, 7): OBISMeasurementInfo(
@@ -347,6 +393,7 @@ OBIS_CATALOG: dict[MeasurementKey, OBISMeasurementInfo] = {
         "W",
         "mdi:flash",
         1,
+        DLMSUnit.WATT,
     ),
     (2, 7): OBISMeasurementInfo(
         "Active power export",
@@ -356,6 +403,7 @@ OBIS_CATALOG: dict[MeasurementKey, OBISMeasurementInfo] = {
         "W",
         "mdi:flash-outline",
         1,
+        DLMSUnit.WATT,
     ),
     # Reactive power
     (3, 7): OBISMeasurementInfo(
@@ -366,6 +414,7 @@ OBIS_CATALOG: dict[MeasurementKey, OBISMeasurementInfo] = {
         "var",
         "mdi:flash",
         1,
+        DLMSUnit.VAR,
     ),
     (4, 7): OBISMeasurementInfo(
         "Reactive power export",
@@ -375,6 +424,7 @@ OBIS_CATALOG: dict[MeasurementKey, OBISMeasurementInfo] = {
         "var",
         "mdi:flash-outline",
         1,
+        DLMSUnit.VAR,
     ),
     # Apparent power
     (9, 7): OBISMeasurementInfo(
@@ -385,6 +435,7 @@ OBIS_CATALOG: dict[MeasurementKey, OBISMeasurementInfo] = {
         "VA",
         "mdi:flash",
         1,
+        DLMSUnit.VOLT_AMPERE,
     ),
     # Active power total + absolute
     (16, 7): OBISMeasurementInfo(
@@ -395,6 +446,7 @@ OBIS_CATALOG: dict[MeasurementKey, OBISMeasurementInfo] = {
         "W",
         "mdi:flash",
         1,
+        DLMSUnit.WATT,
     ),
     (15, 7): OBISMeasurementInfo(
         "Absolute active power",
@@ -404,6 +456,7 @@ OBIS_CATALOG: dict[MeasurementKey, OBISMeasurementInfo] = {
         "W",
         "mdi:flash",
         1,
+        DLMSUnit.WATT,
     ),
     # Active power per phase (signed vector sum)
     (36, 7): OBISMeasurementInfo(
@@ -414,6 +467,7 @@ OBIS_CATALOG: dict[MeasurementKey, OBISMeasurementInfo] = {
         "W",
         "mdi:flash",
         1,
+        DLMSUnit.WATT,
     ),
     (56, 7): OBISMeasurementInfo(
         "Active power L2",
@@ -423,6 +477,7 @@ OBIS_CATALOG: dict[MeasurementKey, OBISMeasurementInfo] = {
         "W",
         "mdi:flash",
         1,
+        DLMSUnit.WATT,
     ),
     (76, 7): OBISMeasurementInfo(
         "Active power L3",
@@ -432,6 +487,7 @@ OBIS_CATALOG: dict[MeasurementKey, OBISMeasurementInfo] = {
         "W",
         "mdi:flash",
         1,
+        DLMSUnit.WATT,
     ),
     # Active power per phase, import (+P)
     (21, 7): OBISMeasurementInfo(
@@ -442,6 +498,7 @@ OBIS_CATALOG: dict[MeasurementKey, OBISMeasurementInfo] = {
         "W",
         "mdi:flash",
         1,
+        DLMSUnit.WATT,
     ),
     (41, 7): OBISMeasurementInfo(
         "Active power import L2",
@@ -451,6 +508,7 @@ OBIS_CATALOG: dict[MeasurementKey, OBISMeasurementInfo] = {
         "W",
         "mdi:flash",
         1,
+        DLMSUnit.WATT,
     ),
     (61, 7): OBISMeasurementInfo(
         "Active power import L3",
@@ -460,6 +518,7 @@ OBIS_CATALOG: dict[MeasurementKey, OBISMeasurementInfo] = {
         "W",
         "mdi:flash",
         1,
+        DLMSUnit.WATT,
     ),
     # Active power per phase, export (-P)
     (22, 7): OBISMeasurementInfo(
@@ -470,6 +529,7 @@ OBIS_CATALOG: dict[MeasurementKey, OBISMeasurementInfo] = {
         "W",
         "mdi:flash-outline",
         1,
+        DLMSUnit.WATT,
     ),
     (42, 7): OBISMeasurementInfo(
         "Active power export L2",
@@ -479,6 +539,7 @@ OBIS_CATALOG: dict[MeasurementKey, OBISMeasurementInfo] = {
         "W",
         "mdi:flash-outline",
         1,
+        DLMSUnit.WATT,
     ),
     (62, 7): OBISMeasurementInfo(
         "Active power export L3",
@@ -488,17 +549,34 @@ OBIS_CATALOG: dict[MeasurementKey, OBISMeasurementInfo] = {
         "W",
         "mdi:flash-outline",
         1,
+        DLMSUnit.WATT,
     ),
     # Voltage per phase + total
-    (32, 7): OBISMeasurementInfo("Voltage L1", "voltage_l1", "voltage", "measurement", "V", "mdi:sine-wave", 1),
-    (52, 7): OBISMeasurementInfo("Voltage L2", "voltage_l2", "voltage", "measurement", "V", "mdi:sine-wave", 1),
-    (72, 7): OBISMeasurementInfo("Voltage L3", "voltage_l3", "voltage", "measurement", "V", "mdi:sine-wave", 1),
-    (12, 7): OBISMeasurementInfo("Voltage", "voltage", "voltage", "measurement", "V", "mdi:sine-wave", 1),
+    (32, 7): OBISMeasurementInfo(
+        "Voltage L1", "voltage_l1", "voltage", "measurement", "V", "mdi:sine-wave", 1, DLMSUnit.VOLT
+    ),
+    (52, 7): OBISMeasurementInfo(
+        "Voltage L2", "voltage_l2", "voltage", "measurement", "V", "mdi:sine-wave", 1, DLMSUnit.VOLT
+    ),
+    (72, 7): OBISMeasurementInfo(
+        "Voltage L3", "voltage_l3", "voltage", "measurement", "V", "mdi:sine-wave", 1, DLMSUnit.VOLT
+    ),
+    (12, 7): OBISMeasurementInfo(
+        "Voltage", "voltage", "voltage", "measurement", "V", "mdi:sine-wave", 1, DLMSUnit.VOLT
+    ),
     # Current per phase + total
-    (31, 7): OBISMeasurementInfo("Current L1", "current_l1", "current", "measurement", "A", "mdi:current-ac", 2),
-    (51, 7): OBISMeasurementInfo("Current L2", "current_l2", "current", "measurement", "A", "mdi:current-ac", 2),
-    (71, 7): OBISMeasurementInfo("Current L3", "current_l3", "current", "measurement", "A", "mdi:current-ac", 2),
-    (11, 7): OBISMeasurementInfo("Current", "current", "current", "measurement", "A", "mdi:current-ac", 2),
+    (31, 7): OBISMeasurementInfo(
+        "Current L1", "current_l1", "current", "measurement", "A", "mdi:current-ac", 2, DLMSUnit.AMPERE
+    ),
+    (51, 7): OBISMeasurementInfo(
+        "Current L2", "current_l2", "current", "measurement", "A", "mdi:current-ac", 2, DLMSUnit.AMPERE
+    ),
+    (71, 7): OBISMeasurementInfo(
+        "Current L3", "current_l3", "current", "measurement", "A", "mdi:current-ac", 2, DLMSUnit.AMPERE
+    ),
+    (11, 7): OBISMeasurementInfo(
+        "Current", "current", "current", "measurement", "A", "mdi:current-ac", 2, DLMSUnit.AMPERE
+    ),
     # Power factor + frequency
     (13, 7): OBISMeasurementInfo(
         "Power factor",
@@ -508,22 +586,43 @@ OBIS_CATALOG: dict[MeasurementKey, OBISMeasurementInfo] = {
         None,
         "mdi:angle-acute",
         2,
+        DLMSUnit.COUNT,
     ),
-    (14, 7): OBISMeasurementInfo("Frequency", "frequency", "frequency", "measurement", "Hz", "mdi:sine-wave", 2),
+    (14, 7): OBISMeasurementInfo(
+        "Frequency", "frequency", "frequency", "measurement", "Hz", "mdi:sine-wave", 2, DLMSUnit.HERTZ
+    ),
     # Phase angles (C=81, D=7)
-    (81, 7, 0): OBISMeasurementInfo("Phase angle", "phase_angle", None, "measurement", "°", "mdi:angle-acute", 1),
+    (81, 7, 0): OBISMeasurementInfo(
+        "Phase angle", "phase_angle", None, "measurement", "°", "mdi:angle-acute", 1, DLMSUnit.DEGREE
+    ),
     (81, 7, 1): OBISMeasurementInfo(
-        "Phase angle U(L2)-U(L1)", "phase_angle_u_l2_l1", None, "measurement", "°", "mdi:angle-acute", 1
+        "Phase angle U(L2)-U(L1)",
+        "phase_angle_u_l2_l1",
+        None,
+        "measurement",
+        "°",
+        "mdi:angle-acute",
+        1,
+        DLMSUnit.DEGREE,
     ),
     (81, 7, 2): OBISMeasurementInfo(
-        "Phase angle U(L3)-U(L1)", "phase_angle_u_l3_l1", None, "measurement", "°", "mdi:angle-acute", 1
+        "Phase angle U(L3)-U(L1)",
+        "phase_angle_u_l3_l1",
+        None,
+        "measurement",
+        "°",
+        "mdi:angle-acute",
+        1,
+        DLMSUnit.DEGREE,
     ),
-    (81, 7, 4): OBISMeasurementInfo("Phase angle L1", "phase_angle_l1", None, "measurement", "°", "mdi:angle-acute", 1),
+    (81, 7, 4): OBISMeasurementInfo(
+        "Phase angle L1", "phase_angle_l1", None, "measurement", "°", "mdi:angle-acute", 1, DLMSUnit.DEGREE
+    ),
     (81, 7, 15): OBISMeasurementInfo(
-        "Phase angle L2", "phase_angle_l2", None, "measurement", "°", "mdi:angle-acute", 1
+        "Phase angle L2", "phase_angle_l2", None, "measurement", "°", "mdi:angle-acute", 1, DLMSUnit.DEGREE
     ),
     (81, 7, 26): OBISMeasurementInfo(
-        "Phase angle L3", "phase_angle_l3", None, "measurement", "°", "mdi:angle-acute", 1
+        "Phase angle L3", "phase_angle_l3", None, "measurement", "°", "mdi:angle-acute", 1, DLMSUnit.DEGREE
     ),
     # Device metadata & identification (exact E=0)
     (0, 2, 0): OBISMeasurementInfo(
@@ -551,6 +650,7 @@ OBIS_CATALOG: dict[MeasurementKey, OBISMeasurementInfo] = {
         "dBm",
         "mdi:signal",
         0,
+        DLMSUnit.DBM,
     ),
 }
 

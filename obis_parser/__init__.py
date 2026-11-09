@@ -49,12 +49,14 @@ from .core import (
     OBISTariff,
     ParsedOBIS,
 )
+from .dlms import DLMSUnit
 
 __all__ = [
     "ABSTRACT_OBJECTS",
     "ELECTRICITY_MEDIUM",
     "OBIS",
     "OBIS_CATALOG",
+    "DLMSUnit",
     "MeasurementKey",
     "OBISBillingPeriod",
     "OBISChannel",

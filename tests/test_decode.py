@@ -4,6 +4,7 @@ import pytest
 
 from obis_parser import (
     OBIS,
+    DLMSUnit,
     OBISMeasurement,
     OBISNameDescriptor,
 )
@@ -185,4 +186,101 @@ class TestOBISDecode:
         assert m.placeholders == {"code": expected_canonical}
         assert m.info is None
         assert m.unit is None
+        assert m.dlms_unit is None
         assert m.icon == "mdi:gauge"
+
+
+class TestDLMSScaling:
+    @pytest.mark.parametrize(
+        ("raw_unit", "expected_unit"),
+        [
+            (DLMSUnit.WATT_HOUR, DLMSUnit.WATT_HOUR),
+            (30, DLMSUnit.WATT_HOUR),
+            ("30", DLMSUnit.WATT_HOUR),
+            (" 32 ", DLMSUnit.VAR_HOUR),
+            ("Wh", DLMSUnit.WATT_HOUR),
+            ("VAh", DLMSUnit.VOLT_AMPERE_HOUR),
+            ("varh", DLMSUnit.VAR_HOUR),
+            ("W", DLMSUnit.WATT),
+            ("VA", DLMSUnit.VOLT_AMPERE),
+            ("var", DLMSUnit.VAR),
+            ("A", DLMSUnit.AMPERE),
+            ("V", DLMSUnit.VOLT),
+            ("Hz", DLMSUnit.HERTZ),
+            ("°", DLMSUnit.DEGREE),
+            ("dBm", DLMSUnit.DBM),
+            (255, DLMSUnit.COUNT),
+            (30.0, DLMSUnit.WATT_HOUR),
+            (30.7, None),
+            (None, None),
+            (0, None),
+            ("0", None),
+            ("", None),
+            ("unknown", None),
+            (999, None),
+            (True, None),
+        ],
+    )
+    def test_dlms_unit_from_raw(self, raw_unit: float | str | DLMSUnit | None, expected_unit: DLMSUnit | None) -> None:
+        assert DLMSUnit.from_raw(raw_unit) == expected_unit
+
+    @pytest.mark.parametrize(
+        ("code", "expected_dlms_unit"),
+        [
+            ("1-0:1.8.0", DLMSUnit.WATT_HOUR),
+            ("1-0:9.8.0", DLMSUnit.VOLT_AMPERE_HOUR),
+            ("1-0:3.8.0", DLMSUnit.VAR_HOUR),
+            ("1-0:16.7.0", DLMSUnit.WATT),
+            ("1-0:9.7.0", DLMSUnit.VOLT_AMPERE),
+            ("1-0:3.7.0", DLMSUnit.VAR),
+            ("1-0:31.7.0", DLMSUnit.AMPERE),
+            ("1-0:32.7.0", DLMSUnit.VOLT),
+            ("1-0:14.7.0", DLMSUnit.HERTZ),
+            ("1-0:81.7.4", DLMSUnit.DEGREE),
+            ("0-0:96.99.0", DLMSUnit.DBM),
+            ("1-0:13.7.0", DLMSUnit.COUNT),
+            ("1-0:0.2.0", None),
+            ("1-0:99.99.99", None),
+        ],
+    )
+    def test_dlms_unit_resolution(self, code: str, expected_dlms_unit: DLMSUnit | None) -> None:
+        obis = OBIS.parse(code)
+        assert obis is not None
+        assert obis.dlms_unit == expected_dlms_unit
+        assert obis.decode().dlms_unit == expected_dlms_unit
+
+    @pytest.mark.parametrize(
+        ("code", "raw_value", "scaler", "dlms_unit", "expected"),
+        [
+            # Energy registers (Wh/VAh/varh -> kWh/kVAh/kvarh)
+            ("1-0:1.8.0", "12345678", -1, 30, 1234.5678),
+            ("1-0:1.8.0", "1337420000", "-3", "30", 1337.42),
+            ("1-0:1.8.0", 10000, -1, None, 1.0),
+            ("1-0:1.8.0", 12, 4, 30, 120.0),
+            ("1-0:3.8.0", "100000", "-1", "32", 10.0),
+            ("1-0:9.8.0", "50000", -1, "VAh", 5.0),
+            # Unrecognised gateway unit falls back to the catalog unit (Wh -> kWh)
+            ("1-0:1.8.0", "1000", 0, 56, 1.0),
+            ("1-0:1.8.0", "1000", 0, 30.7, 1.0),
+            # Non-energy registers (scaled by 10**scaler without /1000, exact float division)
+            ("1-0:16.7.0", "450", "0", "27", 450.0),
+            ("1-0:16.7.0", "450", None, None, 450.0),
+            ("1-0:32.7.0", "2301", "-1", "35", 230.1),
+            ("1-0:31.7.0", "512", -2, 33, 5.12),
+            ("0-0:96.99.0", "-50", 0, 70, -50.0),
+            # Uncataloged register with explicit or absent DLMS unit
+            ("1-0:99.8.0", "10000", -1, 30, 1.0),
+            ("1-0:99.7.0", "100", -1, None, 10.0),
+        ],
+    )
+    def test_scale_value(
+        self,
+        code: str,
+        raw_value: str | float,
+        scaler: int | str | None,
+        dlms_unit: float | str | DLMSUnit | None,
+        expected: float,
+    ) -> None:
+        obis = OBIS.parse(code)
+        assert obis is not None
+        assert obis.scale_value(raw_value, scaler, dlms_unit) == expected

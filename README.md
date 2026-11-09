@@ -12,7 +12,7 @@ Extracts, parses, and normalizes OBIS (*Object Identification System*) codes (`A
 
 ## Features
 
-* **Zero External Dependencies:** Built entirely with standard library Python (`dataclasses`, `re`, `string`, `typing`).
+* **Zero External Dependencies:** Built entirely with standard library Python (`dataclasses`, `enum`, `re`, `string`, `typing`).
 * **Universal Ingestion:** Auto-detects and parses:
   * Canonical strings: `1-0:1.8.0`, `1-0:1.8.0*255`, `1-1:1.7.0`
   * Shorthand display strings: `1.8.0`, `16.7.0`, `81.7.4` (defaults to electricity A=1, channel B=0)
@@ -22,7 +22,8 @@ Extracts, parses, and normalizes OBIS (*Object Identification System*) codes (`A
 * **Single Domain Model (`OBIS`):** Everything is accessed directly on the `OBIS` instance (`.canonical`, `.name`, `.slug`, `.placeholders`, `.decode()`).
 * **Channel & Tariff Qualifiers:** Treats Channel ($B \neq 0$) and Tariff ($1 \le E < 255$) as name qualifiers on $(C, D)$ base measurements.
 * **4-Variant Localization Slugs:** Generates variant slugs (`base`, `_channel`, `_tariff`, `_channel_tariff`) with placeholder maps, ready for Home Assistant, Prometheus, or UI localization.
-* **Curated Catalog:** 39 standard German electricity registers (DIN EN 62056-6-1 / DIN 43863-3) with units, device classes, state classes, and icons.
+* **Curated Catalog:** 40 standard German electricity and gateway registers (DIN EN 62056-6-1 / DIN 43863-3) with units, device classes, state classes, and icons.
+* **DLMS/COSEM Value Scaling:** `DLMSUnit` (IEC 62056-6-2 unit codes) and `OBIS.scale_value()` turn raw register triples (`value`, `scaler`, `unit`) into values matching the catalog unit (e.g. Wh → kWh).
 
 ---
 
@@ -81,7 +82,30 @@ if obis:
     print(m.device_class)  # "voltage"
     print(m.state_class)  # "measurement"
     print(m.icon)  # "mdi:sine-wave"
+    print(m.dlms_unit)  # 35 (DLMSUnit.VOLT)
 ```
+
+### 4. Scaling Raw DLMS/COSEM Register Values (`obis.scale_value()`)
+
+DLMS/COSEM gateways (e.g. EMH CASA, Theben Conexa) report registers as `value`, `scaler` (power of ten) and `unit` (IEC 62056-6-2 code).
+`scale_value()` applies `10**scaler` and converts Wh/VAh/varh to the catalog's kWh/kVAh/kvarh. All other units are left in their base unit.
+The unit may be passed as an `int`, numeric string, SI symbol, or `DLMSUnit`.
+
+```python
+from obis_parser import OBIS, DLMSUnit
+
+energy = OBIS.parse("1-0:1.8.0")
+if energy:
+    print(energy.scale_value("12345678", -1, 30))  # 1234.5678 (kWh)
+    print(energy.scale_value("12345678", "-1", "30"))  # 1234.5678 (string payloads)
+
+voltage = OBIS.parse("1-0:32.7.0")
+if voltage:
+    print(voltage.scale_value("2301", -1, DLMSUnit.VOLT))  # 230.1 (V)
+```
+
+If the gateway does not report a recognised unit (`None`, `0`, `""`, or an unknown code), the catalog unit of the OBIS code is used as a fallback.
+Cataloged energy registers passed without a unit are therefore assumed to be in Wh/VAh/varh.
 
 ---
 
@@ -115,6 +139,7 @@ if obis:
 | **(81, 7, 4/15/26)** | Phase angle L1/L2/L3 (U to I) | `phase_angle_l1..3` | `°` | `None` | `measurement` |
 | **(0, 2, 0)** | Firmware version | `firmware_version` | `None` | `None` | `None` |
 | **(96, 1, 0)** | Meter identification / Serial | `meter_identification` | `None` | `None` | `None` |
+| **(96, 99, 0)** | RSSI (cellular signal strength, EMH CASA) | `rssi` | `dBm` | `signal_strength` | `measurement` |
 
 ---
 
