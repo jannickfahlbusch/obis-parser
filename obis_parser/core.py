@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from decimal import Decimal, localcontext
+from enum import IntEnum
 from string import hexdigits
 from typing import Literal
 
@@ -24,8 +25,28 @@ _OBIS_DOT_HEX_RE = re.compile(
     r"([0-9a-fA-F]{2})\.([0-9a-fA-F]{2})\.([0-9a-fA-F]{2})$"
 )
 
-#: Group A: Abstract medium (1 = Electricity, 7 = Gas, 4 = Heat, etc.)
-type OBISMedium = int
+
+class OBISMedium(IntEnum):
+    """OBIS value group A medium codes (IEC 62056-6-1)."""
+
+    ABSTRACT = 0
+    ELECTRICITY = 1
+    HEAT_COST_ALLOCATOR = 4
+    COOLING = 5
+    HEAT = 6
+    GAS = 7
+    COLD_WATER = 8
+    HOT_WATER = 9
+    OTHER = 15
+
+    @classmethod
+    def from_code(cls, code: int) -> OBISMedium | None:
+        """Resolve a raw group A code, or return None for reserved/unknown codes."""
+        try:
+            return cls(code)
+        except ValueError:
+            return None
+
 
 #: Group B: Channel / sub-device index (0 = No channel / default)
 type OBISChannel = int
@@ -184,9 +205,10 @@ class OBIS:
         return self.to_obis_string()
 
     @property
-    def medium(self) -> OBISMedium:
-        """Abstract medium code (Group A)."""
-        return self.a
+    def medium(self) -> OBISMedium | int:
+        """Medium code (Group A), resolved to the enum when known."""
+        resolved = OBISMedium.from_code(self.a)
+        return self.a if resolved is None else resolved
 
     @property
     def channel(self) -> OBISChannel:
