@@ -9,6 +9,7 @@ from obis_parser import (
     DLMSUnit,
     OBISMeasurement,
     OBISNameDescriptor,
+    UnitValidation,
 )
 
 
@@ -303,3 +304,66 @@ class TestDLMSScaling:
 
         assert result == Decimal("9007199254740.993")
         assert isinstance(result, Decimal)
+
+    @pytest.mark.parametrize(
+        ("code", "dlms_unit", "expected"),
+        [
+            ("1-0:1.8.0", 30, UnitValidation.MATCH),
+            ("1-0:1.8.0", "Wh", UnitValidation.MATCH),
+            ("1-0:1.8.0", 35, UnitValidation.MISMATCH),
+            ("1-0:1.8.0", None, UnitValidation.MISSING),
+            ("1-0:1.8.0", 0, UnitValidation.MISSING),
+            ("1-0:1.8.0", "", UnitValidation.MISSING),
+            ("1-0:1.8.0", "0", UnitValidation.MISSING),
+            ("1-0:1.8.0", 56, UnitValidation.UNKNOWN),
+            ("1-0:1.8.0", True, UnitValidation.UNKNOWN),
+            ("1-0:99.8.0", 30, UnitValidation.NO_EXPECTATION),
+            ("1-0:0.2.0", None, UnitValidation.MISSING),
+            ("1-0:0.2.0", 30, UnitValidation.NO_EXPECTATION),
+        ],
+    )
+    def test_validate_unit(
+        self,
+        code: str,
+        dlms_unit: float | str | DLMSUnit | None,
+        *,
+        expected: UnitValidation,
+    ) -> None:
+        obis = OBIS.parse(code)
+        assert obis is not None
+
+        assert obis.validate_unit(dlms_unit) is expected
+
+    def test_scale_value_validate_unit_accepts_matching_unit(self) -> None:
+        obis = OBIS.parse("1-0:1.8.0")
+        assert obis is not None
+
+        assert obis.scale_value("12345678", -1, 30, validate_unit=True) == Decimal("1234.5678")
+
+    @pytest.mark.parametrize(
+        ("dlms_unit", "message"),
+        [
+            (35, "does not match expected WATT_HOUR"),
+            (56, "Unknown DLMS unit"),
+        ],
+    )
+    def test_scale_value_validate_unit_rejects_mismatched_or_unknown_unit(
+        self,
+        dlms_unit: int | None,
+        message: str,
+    ) -> None:
+        obis = OBIS.parse("1-0:1.8.0")
+        assert obis is not None
+
+        with pytest.raises(ValueError, match=message):
+            obis.scale_value("1000", 0, dlms_unit, validate_unit=True)
+
+    @pytest.mark.parametrize("dlms_unit", [None, 0, "", "0"])
+    def test_scale_value_validate_unit_allows_missing_unit(
+        self,
+        dlms_unit: float | str | DLMSUnit | None,
+    ) -> None:
+        obis = OBIS.parse("1-0:1.8.0")
+        assert obis is not None
+
+        assert obis.scale_value("1000", 0, dlms_unit, validate_unit=True) == Decimal("1.0")
