@@ -72,6 +72,51 @@ type MeasurementKey = (
 )
 
 
+def _parse_obis_components(code: str) -> tuple[int, int, int, int, int, int | None] | None:
+    """Parse a normalized OBIS string into its six components."""
+    if match := _OBIS_STRING_RE.match(code):
+        return (
+            int(match.group(1)),
+            int(match.group(2)),
+            int(match.group(3)),
+            int(match.group(4)),
+            int(match.group(5)),
+            int(match.group(6)) if match.group(6) is not None else None,
+        )
+
+    if match := _OBIS_SHORT_STRING_RE.match(code):
+        return (
+            ELECTRICITY_MEDIUM,
+            0,
+            int(match.group(1)),
+            int(match.group(2)),
+            int(match.group(3)),
+            int(match.group(4)) if match.group(4) is not None else None,
+        )
+
+    if match := _OBIS_DOT_HEX_RE.match(code):
+        return (
+            int(match.group(1), 16),
+            int(match.group(2), 16),
+            int(match.group(3), 16),
+            int(match.group(4), 16),
+            int(match.group(5), 16),
+            int(match.group(6), 16),
+        )
+
+    if len(code) == 12 and all(char in _HEXDIGITS for char in code):
+        return (
+            int(code[0:2], 16),
+            int(code[2:4], 16),
+            int(code[4:6], 16),
+            int(code[6:8], 16),
+            int(code[8:10], 16),
+            int(code[10:12], 16),
+        )
+
+    return None
+
+
 @dataclass(frozen=True)
 class OBIS:
     """A structured representation of an OBIS code (A-B:C.D.E*F)."""
@@ -83,9 +128,21 @@ class OBIS:
     e: OBISTariff
     f: OBISBillingPeriod | None = None
 
+    def __post_init__(self) -> None:
+        """Validate that the six OBIS groups fit into their byte range."""
+        for name in ("a", "b", "c", "d", "e", "f"):
+            value = getattr(self, name)
+            if name == "f" and value is None:
+                continue
+            if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 255:
+                msg = f"OBIS component '{name}' must be an integer between 0 and 255"
+                raise ValueError(msg)
+
     @classmethod
     def parse(cls, code: str) -> OBIS | None:
         """Parse an OBIS code from string, COSEM hex, dot-separated hex, or logical name."""
+        if not isinstance(code, str):
+            return None
         code = code.strip()
         if not code:
             return None
@@ -96,47 +153,13 @@ class OBIS:
             if all(char in _HEXDIGITS for char in prefix):
                 code = prefix
 
-        if match := _OBIS_STRING_RE.match(code):
-            return cls(
-                a=int(match.group(1)),
-                b=int(match.group(2)),
-                c=int(match.group(3)),
-                d=int(match.group(4)),
-                e=int(match.group(5)),
-                f=int(match.group(6)) if match.group(6) is not None else None,
-            )
-
-        if match := _OBIS_SHORT_STRING_RE.match(code):
-            return cls(
-                a=ELECTRICITY_MEDIUM,
-                b=0,
-                c=int(match.group(1)),
-                d=int(match.group(2)),
-                e=int(match.group(3)),
-                f=int(match.group(4)) if match.group(4) is not None else None,
-            )
-
-        if match := _OBIS_DOT_HEX_RE.match(code):
-            return cls(
-                a=int(match.group(1), 16),
-                b=int(match.group(2), 16),
-                c=int(match.group(3), 16),
-                d=int(match.group(4), 16),
-                e=int(match.group(5), 16),
-                f=int(match.group(6), 16),
-            )
-
-        if len(code) == 12 and all(char in _HEXDIGITS for char in code):
-            return cls(
-                a=int(code[0:2], 16),
-                b=int(code[2:4], 16),
-                c=int(code[4:6], 16),
-                d=int(code[6:8], 16),
-                e=int(code[8:10], 16),
-                f=int(code[10:12], 16),
-            )
-
-        return None
+        components = _parse_obis_components(code)
+        if components is None:
+            return None
+        try:
+            return cls(*components)
+        except ValueError:
+            return None
 
     @classmethod
     def from_string(cls, code: str) -> OBIS | None:

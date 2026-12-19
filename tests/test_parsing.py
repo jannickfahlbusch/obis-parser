@@ -84,6 +84,10 @@ class TestParseObis:
             "0100010800ff11",
             "0100010800gg",
             "zzgg00010800ff",
+            "256.8.0",
+            "1-0:256.8.0",
+            "1-0:1.8.256",
+            "1-0:1.8.0*256",
             "01.00.01.08.00",
             "01.00.01.08.00.00.00",
             "01.00.01.08.00.gg",
@@ -93,6 +97,27 @@ class TestParseObis:
     def test_invalid_returns_none(self, raw: str) -> None:
         assert OBIS.parse(raw) is None
         assert OBIS.from_string(raw) is None
+
+    @pytest.mark.parametrize("raw", [None, 123, b"0100010800ff"])
+    def test_non_string_returns_none(self, raw: object) -> None:
+        assert OBIS.parse(raw) is None  # type: ignore[arg-type]
+
+    @pytest.mark.parametrize(
+        "values",
+        [
+            (256, 0, 1, 8, 0, None),
+            (1, 256, 1, 8, 0, None),
+            (1, 0, 256, 8, 0, None),
+            (1, 0, 1, 256, 0, None),
+            (1, 0, 1, 8, 256, None),
+            (1, 0, 1, 8, 0, 256),
+            (-1, 0, 1, 8, 0, None),
+            (True, 0, 1, 8, 0, None),
+        ],
+    )
+    def test_constructor_rejects_out_of_range_values(self, values: tuple[object, ...]) -> None:
+        with pytest.raises(ValueError, match="between 0 and 255"):
+            OBIS(*values)  # type: ignore[arg-type]
 
     def test_backwards_compat_alias(self) -> None:
         assert ParsedOBIS is OBIS
