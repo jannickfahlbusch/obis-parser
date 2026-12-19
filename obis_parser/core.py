@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from decimal import Decimal, localcontext
 from string import hexdigits
 from typing import Literal
 
@@ -240,10 +241,10 @@ class OBIS:
 
     def scale_value(
         self,
-        value: str | float,
+        value: str | float | Decimal,
         scaler: int | str | None = 0,
         dlms_unit: float | str | DLMSUnit | None = None,
-    ) -> float:
+    ) -> Decimal:
         """Scale a raw meter reading by ``10**scaler`` and convert Wh/VAh/varh to kWh/kVAh/kvarh.
 
         The physical unit is resolved in two steps:
@@ -256,14 +257,17 @@ class OBIS:
         Consequently, raw values of cataloged energy registers passed without a unit are
         assumed to be in Wh/VAh/varh and divided by 1000. Uncataloged codes without a
         recognised unit are only scaled by ``10**scaler``.
+
+        The result is a :class:`~decimal.Decimal` so that all digits of the raw value
+        are preserved.
         """
-        numeric_value = float(value)
+        numeric_value = Decimal(str(value))
         numeric_scaler = int(scaler) if scaler not in (None, "") else 0
         resolved_unit = DLMSUnit.from_raw(dlms_unit) or self.dlms_unit
         exp = numeric_scaler - (3 if resolved_unit is not None and resolved_unit.is_kilo_energy else 0)
-        if exp >= 0:
-            return float(numeric_value * (10**exp))
-        return float(numeric_value / (10**-exp))
+        with localcontext() as context:
+            context.prec = max(context.prec, len(numeric_value.as_tuple().digits) + abs(exp) + 4)
+            return numeric_value.scaleb(exp)
 
 
 #: Backwards-compatibility alias for OBIS.
