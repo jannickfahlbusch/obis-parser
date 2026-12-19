@@ -9,6 +9,8 @@ class DLMSUnit(IntEnum):
     """DLMS/COSEM physical unit enumeration (IEC 62056-6-2)."""
 
     DEGREE = 8
+    JOULE = 25
+    JOULE_PER_HOUR = 26
     WATT = 27
     VOLT_AMPERE = 28
     VAR = 29
@@ -16,6 +18,7 @@ class DLMSUnit(IntEnum):
     VOLT_AMPERE_HOUR = 31
     VAR_HOUR = 32
     AMPERE = 33
+    COULOMB = 34
     VOLT = 35
     HERTZ = 44
     DBM = 70
@@ -53,6 +56,8 @@ class DLMSUnit(IntEnum):
 
 _SYMBOL_TO_DLMS_UNIT: dict[str, DLMSUnit] = {
     "°": DLMSUnit.DEGREE,
+    "J": DLMSUnit.JOULE,
+    "J/h": DLMSUnit.JOULE_PER_HOUR,
     "W": DLMSUnit.WATT,
     "VA": DLMSUnit.VOLT_AMPERE,
     "var": DLMSUnit.VAR,
@@ -60,6 +65,7 @@ _SYMBOL_TO_DLMS_UNIT: dict[str, DLMSUnit] = {
     "VAh": DLMSUnit.VOLT_AMPERE_HOUR,
     "varh": DLMSUnit.VAR_HOUR,
     "A": DLMSUnit.AMPERE,
+    "C": DLMSUnit.COULOMB,
     "V": DLMSUnit.VOLT,
     "Hz": DLMSUnit.HERTZ,
     "dBm": DLMSUnit.DBM,
