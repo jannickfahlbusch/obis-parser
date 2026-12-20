@@ -200,6 +200,7 @@ class TestOBISMedium:
     def test_known_medium_resolves_to_enum(self, code: int, expected: OBISMedium) -> None:
         assert OBISMedium.from_code(code) is expected
         assert OBIS(code, 0, 1, 8, 0).medium is expected
+        assert str(expected) == expected.name.replace("_", " ").capitalize()
 
     def test_unknown_medium_keeps_numeric_code(self) -> None:
         assert OBISMedium.from_code(17) is None

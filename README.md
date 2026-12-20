@@ -53,6 +53,7 @@ from obis_parser import OBIS
 obis = OBIS.parse("0100010800ff")
 if obis:
     print(obis.canonical)  # "1-0:1.8.0" (or str(obis))
+    print(obis.medium)  # "Electricity"
     print(obis.name)  # "Active energy import"
     print(obis.slug)  # "active_energy_import"
     print(obis.is_electricity)  # True

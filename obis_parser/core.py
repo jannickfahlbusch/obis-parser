@@ -39,6 +39,10 @@ class OBISMedium(IntEnum):
     HOT_WATER = 9
     OTHER = 15
 
+    def __str__(self) -> str:
+        """Return the medium's human-readable name."""
+        return self.name.replace("_", " ").capitalize()
+
     @classmethod
     def from_code(cls, code: int) -> OBISMedium | None:
         """Resolve a raw group A code, or return None for reserved/unknown codes."""
