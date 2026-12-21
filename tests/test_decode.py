@@ -286,7 +286,7 @@ class TestDLMSScaling:
     def test_scale_value(
         self,
         code: str,
-        raw_value: str | float,
+        raw_value: str | float | Decimal,
         scaler: int | str | None,
         dlms_unit: float | str | DLMSUnit | None,
         expected: Decimal,
