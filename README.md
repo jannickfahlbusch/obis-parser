@@ -89,6 +89,7 @@ if obis:
 
 DLMS/COSEM gateways (e.g. EMH CASA, Theben Conexa) report registers as `value`, `scaler` (power of ten) and `unit` (IEC 62056-6-2 code).
 `scale_value()` applies `10**scaler` and converts Wh/VAh/varh to the catalog's kWh/kVAh/kvarh. All other units are left in their base unit.
+The result is a `Decimal`, so all digits of the raw value are preserved.
 The unit may be passed as an `int`, numeric string, SI symbol, or `DLMSUnit`.
 
 ```python
@@ -102,6 +103,10 @@ if energy:
 voltage = OBIS.parse("1-0:32.7.0")
 if voltage:
     print(voltage.scale_value("2301", -1, DLMSUnit.VOLT))  # 230.1 (V)
+
+# Exact decimal result, including very large raw values:
+print(energy.scale_value("9007199254740993", 0, 30))
+# 9007199254740.993
 ```
 
 If the gateway does not report a recognised unit (`None`, `0`, `""`, or an unknown code), the catalog unit of the OBIS code is used as a fallback.

@@ -1,5 +1,7 @@
 """Tests for OBIS.decode() and OBIS naming methods."""
 
+from decimal import Decimal
+
 import pytest
 
 from obis_parser import (
@@ -259,24 +261,24 @@ class TestDLMSScaling:
         ("code", "raw_value", "scaler", "dlms_unit", "expected"),
         [
             # Energy registers (Wh/VAh/varh -> kWh/kVAh/kvarh)
-            ("1-0:1.8.0", "12345678", -1, 30, 1234.5678),
-            ("1-0:1.8.0", "1337420000", "-3", "30", 1337.42),
-            ("1-0:1.8.0", 10000, -1, None, 1.0),
-            ("1-0:1.8.0", 12, 4, 30, 120.0),
-            ("1-0:3.8.0", "100000", "-1", "32", 10.0),
-            ("1-0:9.8.0", "50000", -1, "VAh", 5.0),
+            ("1-0:1.8.0", "12345678", -1, 30, Decimal("1234.5678")),
+            ("1-0:1.8.0", "1337420000", "-3", "30", Decimal("1337.42")),
+            ("1-0:1.8.0", 10000, -1, None, Decimal("1.0")),
+            ("1-0:1.8.0", 12, 4, 30, Decimal("120.0")),
+            ("1-0:3.8.0", "100000", "-1", "32", Decimal("10.0")),
+            ("1-0:9.8.0", "50000", -1, "VAh", Decimal("5.0")),
             # Unrecognised gateway unit falls back to the catalog unit (Wh -> kWh)
-            ("1-0:1.8.0", "1000", 0, 56, 1.0),
-            ("1-0:1.8.0", "1000", 0, 30.7, 1.0),
-            # Non-energy registers (scaled by 10**scaler without /1000, exact float division)
-            ("1-0:16.7.0", "450", "0", "27", 450.0),
-            ("1-0:16.7.0", "450", None, None, 450.0),
-            ("1-0:32.7.0", "2301", "-1", "35", 230.1),
-            ("1-0:31.7.0", "512", -2, 33, 5.12),
-            ("0-0:96.99.0", "-50", 0, 70, -50.0),
+            ("1-0:1.8.0", "1000", 0, 56, Decimal("1.0")),
+            ("1-0:1.8.0", "1000", 0, 30.7, Decimal("1.0")),
+            # Non-energy registers (scaled by 10**scaler without /1000)
+            ("1-0:16.7.0", "450", "0", "27", Decimal("450.0")),
+            ("1-0:16.7.0", "450", None, None, Decimal("450.0")),
+            ("1-0:32.7.0", "2301", "-1", "35", Decimal("230.1")),
+            ("1-0:31.7.0", "512", -2, 33, Decimal("5.12")),
+            ("0-0:96.99.0", "-50", 0, 70, Decimal("-50.0")),
             # Uncataloged register with explicit or absent DLMS unit
-            ("1-0:99.8.0", "10000", -1, 30, 1.0),
-            ("1-0:99.7.0", "100", -1, None, 10.0),
+            ("1-0:99.8.0", "10000", -1, 30, Decimal("1.0")),
+            ("1-0:99.7.0", "100", -1, None, Decimal("10.0")),
         ],
     )
     def test_scale_value(
@@ -285,8 +287,40 @@ class TestDLMSScaling:
         raw_value: str | float,
         scaler: int | str | None,
         dlms_unit: float | str | DLMSUnit | None,
-        expected: float,
+        expected: Decimal,
     ) -> None:
         obis = OBIS.parse(code)
         assert obis is not None
+        assert obis.scale_value(raw_value, scaler, dlms_unit) == expected
+
+    def test_scale_value_preserves_digits(self) -> None:
+        obis = OBIS.parse("1-0:1.8.0")
+        assert obis is not None
+
+        result = obis.scale_value("9007199254740993", 0, 30)
+
+        assert result == Decimal("9007199254740.993")
+        assert isinstance(result, Decimal)
+
+    @pytest.mark.parametrize(
+        ("code", "raw_value", "scaler", "dlms_unit", "expected"),
+        [
+            ("1-0:1.8.0", "12345678", -1, 30, Decimal("1234.5678")),
+            ("1-0:1.8.0", "1337420000", "-3", "30", Decimal("1337.420")),
+            ("1-0:32.7.0", "2301", -1, 35, Decimal("230.1")),
+            ("1-0:1.8.0", "1000", 0, None, Decimal("1.0")),
+            ("0-0:96.99.0", "-50", 0, 70, Decimal(-50)),
+        ],
+    )
+    def test_scale_value_matches_scale_semantics(
+        self,
+        code: str,
+        raw_value: str,
+        scaler: int | str,
+        dlms_unit: float | str | DLMSUnit | None,
+        expected: Decimal,
+    ) -> None:
+        obis = OBIS.parse(code)
+        assert obis is not None
+
         assert obis.scale_value(raw_value, scaler, dlms_unit) == expected
