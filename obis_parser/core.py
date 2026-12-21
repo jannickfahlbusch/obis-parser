@@ -147,7 +147,7 @@ def _parse_obis_components(code: str) -> tuple[int, int, int, int, int, int | No
 class OBIS:
     """A structured representation of an OBIS code (A-B:C.D.E*F)."""
 
-    a: OBISMedium
+    a: OBISMedium | int
     b: OBISChannel
     c: OBISPhysicalQuantity
     d: OBISMeasurementType
