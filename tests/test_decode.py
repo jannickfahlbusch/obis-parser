@@ -279,6 +279,8 @@ class TestDLMSScaling:
             # Uncataloged register with explicit or absent DLMS unit
             ("1-0:99.8.0", "10000", -1, 30, Decimal("1.0")),
             ("1-0:99.7.0", "100", -1, None, Decimal("10.0")),
+            # Decimal input
+            ("1-0:1.8.0", Decimal("12345678.5"), -1, 30, Decimal("1234.56785")),
         ],
     )
     def test_scale_value(
@@ -301,26 +303,3 @@ class TestDLMSScaling:
 
         assert result == Decimal("9007199254740.993")
         assert isinstance(result, Decimal)
-
-    @pytest.mark.parametrize(
-        ("code", "raw_value", "scaler", "dlms_unit", "expected"),
-        [
-            ("1-0:1.8.0", "12345678", -1, 30, Decimal("1234.5678")),
-            ("1-0:1.8.0", "1337420000", "-3", "30", Decimal("1337.420")),
-            ("1-0:32.7.0", "2301", -1, 35, Decimal("230.1")),
-            ("1-0:1.8.0", "1000", 0, None, Decimal("1.0")),
-            ("0-0:96.99.0", "-50", 0, 70, Decimal(-50)),
-        ],
-    )
-    def test_scale_value_matches_scale_semantics(
-        self,
-        code: str,
-        raw_value: str,
-        scaler: int | str,
-        dlms_unit: float | str | DLMSUnit | None,
-        expected: Decimal,
-    ) -> None:
-        obis = OBIS.parse(code)
-        assert obis is not None
-
-        assert obis.scale_value(raw_value, scaler, dlms_unit) == expected
