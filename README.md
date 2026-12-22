@@ -23,6 +23,7 @@ Extracts, parses, and normalizes OBIS (*Object Identification System*) codes (`A
 * **Channel & Tariff Qualifiers:** Treats Channel ($B \neq 0$) and Tariff ($1 \le E < 255$) as name qualifiers on $(C, D)$ base measurements.
 * **4-Variant Localization Slugs:** Generates variant slugs (`base`, `_channel`, `_tariff`, `_channel_tariff`) with placeholder maps, ready for Home Assistant, Prometheus, or UI localization.
 * **Curated Catalog:** 40 standard German electricity and gateway registers (DIN EN 62056-6-1 / DIN 43863-3) with units, device classes, state classes, and icons.
+* **Media classification:** `OBISMedium` resolves OBIS value group A to abstract objects, electricity, heat/cooling, gas, cold/hot water, heat cost allocators and other media.
 * **DLMS/COSEM Value Scaling:** `DLMSUnit` (IEC 62056-6-2 unit codes) and `OBIS.scale_value()` turn raw register triples (`value`, `scaler`, `unit`) into values matching the catalog unit (e.g. Wh → kWh).
 
 ---
@@ -52,6 +53,7 @@ from obis_parser import OBIS
 obis = OBIS.parse("0100010800ff")
 if obis:
     print(obis.canonical)  # "1-0:1.8.0" (or str(obis))
+    print(obis.medium)  # "Electricity"
     print(obis.name)  # "Active energy import"
     print(obis.slug)  # "active_energy_import"
     print(obis.is_electricity)  # True

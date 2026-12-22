@@ -4,6 +4,7 @@ import pytest
 
 from obis_parser import (
     OBIS,
+    OBISMedium,
     ParsedOBIS,
 )
 
@@ -179,3 +180,34 @@ class TestOBISProperties:
 
         with pytest.raises(AttributeError):
             obis1.a = 2  # type: ignore[misc]
+
+
+class TestOBISMedium:
+    @pytest.mark.parametrize(
+        ("code", "expected"),
+        [
+            (0, OBISMedium.ABSTRACT),
+            (1, OBISMedium.ELECTRICITY),
+            (4, OBISMedium.HEAT_COST_ALLOCATOR),
+            (5, OBISMedium.COOLING),
+            (6, OBISMedium.HEAT),
+            (7, OBISMedium.GAS),
+            (8, OBISMedium.COLD_WATER),
+            (9, OBISMedium.HOT_WATER),
+            (15, OBISMedium.OTHER),
+        ],
+    )
+    def test_known_medium_resolves_to_enum(self, code: int, expected: OBISMedium) -> None:
+        assert OBISMedium.from_code(code) is expected
+        assert OBIS(code, 0, 1, 8, 0).medium is expected
+        assert str(expected) == expected.name.replace("_", " ").capitalize()
+
+    def test_unknown_medium_keeps_numeric_code(self) -> None:
+        assert OBISMedium.from_code(17) is None
+        assert OBIS(17, 0, 1, 8, 0).medium == 17
+        assert not isinstance(OBIS(17, 0, 1, 8, 0).medium, OBISMedium)
+
+    def test_enum_medium_does_not_change_canonical_string(self) -> None:
+        obis = OBIS(OBISMedium.ELECTRICITY, 0, 1, 8, 0)
+
+        assert str(obis) == obis.canonical == obis.to_obis_string() == "1-0:1.8.0"

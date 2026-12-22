@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from decimal import Decimal, localcontext
-from enum import StrEnum
+from enum import IntEnum, StrEnum
 from string import hexdigits
 from typing import Literal
 
@@ -25,8 +25,32 @@ _OBIS_DOT_HEX_RE = re.compile(
     r"([0-9a-fA-F]{2})\.([0-9a-fA-F]{2})\.([0-9a-fA-F]{2})$"
 )
 
-#: Group A: Abstract medium (1 = Electricity, 7 = Gas, 4 = Heat, etc.)
-type OBISMedium = int
+
+class OBISMedium(IntEnum):
+    """OBIS value group A medium codes (IEC 62056-6-1)."""
+
+    ABSTRACT = 0
+    ELECTRICITY = 1
+    HEAT_COST_ALLOCATOR = 4
+    COOLING = 5
+    HEAT = 6
+    GAS = 7
+    COLD_WATER = 8
+    HOT_WATER = 9
+    OTHER = 15
+
+    def __str__(self) -> str:
+        """Return the medium's human-readable name."""
+        return self.name.replace("_", " ").capitalize()
+
+    @classmethod
+    def from_code(cls, code: int) -> OBISMedium | None:
+        """Resolve a raw group A code, or return None for reserved/unknown codes."""
+        try:
+            return cls(code)
+        except ValueError:
+            return None
+
 
 #: Group B: Channel / sub-device index (0 = No channel / default)
 type OBISChannel = int
@@ -150,7 +174,7 @@ def _is_missing_dlms_unit(dlms_unit: float | str | DLMSUnit | None) -> bool:
 class OBIS:
     """A structured representation of an OBIS code (A-B:C.D.E*F)."""
 
-    a: OBISMedium
+    a: OBISMedium | int
     b: OBISChannel
     c: OBISPhysicalQuantity
     d: OBISMeasurementType
@@ -201,7 +225,7 @@ class OBIS:
 
     def to_obis_string(self) -> str:
         """Return the canonical OBIS string used for entity keys."""
-        base = f"{self.a}-{self.b}:{self.c}.{self.d}.{self.e}"
+        base = f"{int(self.a)}-{self.b}:{self.c}.{self.d}.{self.e}"
         if self.f is not None and self.f not in _CURRENT_PERIOD_F:
             base += f"*{self.f}"
         return base
@@ -212,9 +236,10 @@ class OBIS:
         return self.to_obis_string()
 
     @property
-    def medium(self) -> OBISMedium:
-        """Abstract medium code (Group A)."""
-        return self.a
+    def medium(self) -> OBISMedium | int:
+        """Medium code (Group A), resolved to the enum when known."""
+        resolved = OBISMedium.from_code(self.a)
+        return self.a if resolved is None else resolved
 
     @property
     def channel(self) -> OBISChannel:
