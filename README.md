@@ -114,6 +114,20 @@ print(energy.scale_value("9007199254740993", 0, 30))
 If the gateway does not report a recognised unit (`None`, `0`, `""`, or an unknown code), the catalog unit of the OBIS code is used as a fallback.
 Cataloged energy registers passed without a unit are therefore assumed to be in Wh/VAh/varh.
 
+`validate_unit()` classifies the reported unit as `MATCH`, `MISMATCH`, `MISSING`,
+`UNKNOWN`, or `NO_EXPECTATION` (the catalog has no unit expectation for this OBIS code).
+A missing unit is not invalid and still uses the catalog fallback.
+
+Use `validate_unit=True` to reject an unknown unit or one that contradicts the catalog
+expectation:
+
+```python
+energy.validate_unit(30)  # UnitValidation.MATCH
+energy.validate_unit(35)  # UnitValidation.MISMATCH: catalog expects WATT_HOUR
+energy.validate_unit(None)  # UnitValidation.MISSING
+energy.scale_value("1000", 0, 35, validate_unit=True)  # raises ValueError
+```
+
 ---
 
 ## Supported Registers (Catalog Overview)

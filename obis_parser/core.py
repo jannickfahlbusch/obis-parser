@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from decimal import Decimal, localcontext
-from enum import IntEnum
+from enum import IntEnum, StrEnum
 from string import hexdigits
 from typing import Literal
 
@@ -141,6 +141,33 @@ def _parse_obis_components(code: str) -> tuple[int, int, int, int, int, int | No
         )
 
     return None
+
+
+class UnitValidation(StrEnum):
+    """Result of validating a reported DLMS unit against the catalog."""
+
+    MATCH = "match"
+    MISMATCH = "mismatch"
+    MISSING = "missing"
+    UNKNOWN = "unknown"
+    NO_EXPECTATION = "no_expectation"
+
+
+def _is_missing_dlms_unit(dlms_unit: float | str | DLMSUnit | None) -> bool:
+    """Return whether a raw DLMS unit value expresses 'no unit'."""
+    if dlms_unit is None:
+        return True
+    if isinstance(dlms_unit, bool):
+        return False
+    if isinstance(dlms_unit, str):
+        stripped = dlms_unit.strip()
+        if not stripped:
+            return True
+        try:
+            return int(stripped, 10) == 0
+        except ValueError:
+            return False
+    return dlms_unit == 0
 
 
 @dataclass(frozen=True)
@@ -288,11 +315,27 @@ class OBIS:
         info = self.info
         return info.dlms_unit if info is not None else None
 
+    def validate_unit(self, dlms_unit: float | str | DLMSUnit | None) -> UnitValidation:
+        """Classify a DLMS unit relative to the catalog expectation."""
+        if _is_missing_dlms_unit(dlms_unit):
+            return UnitValidation.MISSING
+        supplied_unit = DLMSUnit.from_raw(dlms_unit)
+        if supplied_unit is None:
+            return UnitValidation.UNKNOWN
+        expected_unit = self.dlms_unit
+        if expected_unit is None:
+            return UnitValidation.NO_EXPECTATION
+        if supplied_unit == expected_unit:
+            return UnitValidation.MATCH
+        return UnitValidation.MISMATCH
+
     def scale_value(
         self,
         value: str | float | Decimal,
         scaler: int | str | None = 0,
         dlms_unit: float | str | DLMSUnit | None = None,
+        *,
+        validate_unit: bool = False,
     ) -> Decimal:
         """Scale a raw meter reading by ``10**scaler`` and convert Wh/VAh/varh to kWh/kVAh/kvarh.
 
@@ -309,10 +352,27 @@ class OBIS:
 
         The result is a :class:`~decimal.Decimal` so that all digits of the raw value
         are preserved.
+
+        With ``validate_unit=True`` an unknown DLMS unit or one that contradicts
+        the catalog expectation raises :class:`ValueError`. A missing unit is
+        allowed and uses the catalog fallback.
         """
         numeric_value = Decimal(str(value))
         numeric_scaler = int(scaler) if scaler not in (None, "") else 0
-        resolved_unit = DLMSUnit.from_raw(dlms_unit) or self.dlms_unit
+        supplied_unit = DLMSUnit.from_raw(dlms_unit)
+        if validate_unit:
+            expected_unit = self.dlms_unit
+            validation = self.validate_unit(dlms_unit)
+            if validation is UnitValidation.UNKNOWN:
+                msg = f"Unknown DLMS unit {dlms_unit!r} for OBIS {self.canonical}"
+                raise ValueError(msg)
+            if validation is UnitValidation.MISMATCH and supplied_unit is not None and expected_unit is not None:
+                msg = (
+                    f"DLMS unit {supplied_unit.name} does not match expected "
+                    f"{expected_unit.name} for OBIS {self.canonical}"
+                )
+                raise ValueError(msg)
+        resolved_unit = supplied_unit or self.dlms_unit
         exp = numeric_scaler - (3 if resolved_unit is not None and resolved_unit.is_kilo_energy else 0)
         with localcontext() as context:
             context.prec = max(context.prec, len(numeric_value.as_tuple().digits) + abs(exp) + 4)
