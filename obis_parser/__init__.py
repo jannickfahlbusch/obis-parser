@@ -48,6 +48,7 @@ from .core import (
     OBISStateClass,
     OBISTariff,
     ParsedOBIS,
+    UnitValidation,
 )
 from .dlms import DLMSUnit
 
@@ -70,6 +71,7 @@ __all__ = [
     "OBISStateClass",
     "OBISTariff",
     "ParsedOBIS",
+    "UnitValidation",
     "__version__",
     "__version_tuple__",
 ]
