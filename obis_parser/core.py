@@ -198,7 +198,7 @@ class OBIS:
 
     def to_obis_string(self) -> str:
         """Return the canonical OBIS string used for entity keys."""
-        base = f"{self.a}-{self.b}:{self.c}.{self.d}.{self.e}"
+        base = f"{int(self.a)}-{self.b}:{self.c}.{self.d}.{self.e}"
         if self.f is not None and self.f not in _CURRENT_PERIOD_F:
             base += f"*{self.f}"
         return base

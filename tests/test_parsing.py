@@ -206,3 +206,8 @@ class TestOBISMedium:
         assert OBISMedium.from_code(17) is None
         assert OBIS(17, 0, 1, 8, 0).medium == 17
         assert not isinstance(OBIS(17, 0, 1, 8, 0).medium, OBISMedium)
+
+    def test_enum_medium_does_not_change_canonical_string(self) -> None:
+        obis = OBIS(OBISMedium.ELECTRICITY, 0, 1, 8, 0)
+
+        assert str(obis) == obis.canonical == obis.to_obis_string() == "1-0:1.8.0"
